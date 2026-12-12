@@ -32,12 +32,27 @@ ${(await Promise.all(error.attempts))
 }
 
 async function waitForCluster(redis: Cluster): Promise<void> {
+  // Every node must agree the cluster is up and all 16384 slots are served.
+  // Asking a single node is not enough: right after `--cluster create` one node
+  // can report `ok` while others are still joining, and a lock written then can
+  // land on a node that does not yet serve its slot.
   async function checkIsReady(): Promise<boolean> {
-    return (
-      ((await redis.cluster("info")) as string).match(
-        /^cluster_state:(.+)$/m
-      )?.[1] === "ok"
-    );
+    const nodes = redis.nodes("all");
+    if (!nodes.length) {
+      return false;
+    }
+    try {
+      const infos = (await Promise.all(
+        nodes.map((node) => node.cluster("info"))
+      )) as string[];
+      return infos.every(
+        (info) =>
+          /^cluster_state:ok$/m.test(info) &&
+          /^cluster_slots_ok:16384$/m.test(info)
+      );
+    } catch (error) {
+      return false;
+    }
   }
 
   let isReady = await checkIsReady();
@@ -98,8 +113,10 @@ function run(
 
       const duration = Math.floor(Number.MAX_SAFE_INTEGER / 10);
 
-      // Acquire a lock.
+      // Acquire a lock. `acquire` returns as soon as a quorum (2 of 3) has voted,
+      // so wait for the last member too before asserting on all three.
       let lock = await redlock.acquire(["{redlock}a"], duration);
+      await Promise.all(lock.attempts);
       t.is(
         await redisA.get("{redlock}a"),
         lock.value,
@@ -133,6 +150,7 @@ function run(
 
       // Extend the lock.
       lock = await lock.extend(3 * duration);
+      await Promise.all(lock.attempts);
       t.is(
         await redisA.get("{redlock}a"),
         lock.value,
@@ -165,7 +183,7 @@ function run(
       );
 
       // Release the lock.
-      await lock.release();
+      await Promise.all((await lock.release()).attempts);
       t.is(await redisA.get("{redlock}a"), null);
       t.is(await redisB.get("{redlock}a"), null);
       t.is(await redisC.get("{redlock}a"), null);
