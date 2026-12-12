@@ -113,8 +113,10 @@ function run(
 
       const duration = Math.floor(Number.MAX_SAFE_INTEGER / 10);
 
-      // Acquire a lock.
+      // Acquire a lock. `acquire` returns as soon as a quorum (2 of 3) has voted,
+      // so wait for the last member too before asserting on all three.
       let lock = await redlock.acquire(["{redlock}a"], duration);
+      await Promise.all(lock.attempts);
       t.is(
         await redisA.get("{redlock}a"),
         lock.value,
@@ -148,6 +150,7 @@ function run(
 
       // Extend the lock.
       lock = await lock.extend(3 * duration);
+      await Promise.all(lock.attempts);
       t.is(
         await redisA.get("{redlock}a"),
         lock.value,
@@ -180,7 +183,7 @@ function run(
       );
 
       // Release the lock.
-      await lock.release();
+      await Promise.all((await lock.release()).attempts);
       t.is(await redisA.get("{redlock}a"), null);
       t.is(await redisB.get("{redlock}a"), null);
       t.is(await redisC.get("{redlock}a"), null);
