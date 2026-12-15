@@ -11,10 +11,7 @@ jobs:
     name: Build & Test
     runs-on: "ubuntu-latest"
     steps:
-      - uses: actions/checkout@0717577d45739eb3c851188b29f50ed6c0b2194e # v2.8.0
-      - name: Enable docker layer cache
-        uses: satackey/action-docker-layer-caching@46d2c640b1d8ef50d185452ad6fb324e6bd1d052 # v0.0.11
-        continue-on-error: true
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Pull docker images
         run: docker-compose pull
         continue-on-error: true
